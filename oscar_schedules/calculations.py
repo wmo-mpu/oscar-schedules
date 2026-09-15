@@ -19,7 +19,8 @@ def lcm_mult(a):
         
         
 def lcm(a, b):
-    return abs(a*b) // fractions.gcd(a, b)
+    #return abs(a*b) // fractions.gcd(a, b)
+    return abs(a*b) // math.gcd(a, b)
     
 
 def generate_and_count(overlap_periods):
