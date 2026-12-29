@@ -50,7 +50,10 @@ def pre_process_weird_schedules(schedules):
     change = False
     
     for s in schedules:
-        
+        # Normalizing overnight schedules must not change subsequent queries.
+        if (s.hour_from, s.min_from) >= (s.hour_to, s.min_to):
+            s = copy.copy(s)
+
         same_same = False
         if s.hour_from == s.hour_to and s.min_from == s.min_to: # same start and end time.. convert the schedule into a 24h schedule. 
             
@@ -167,31 +170,19 @@ def number_expected(schedules,lower,upper):
     if len(schedules)==0:
         raise ValueError("pass at least one schedule")
 
-    tmp = [ "{diurnal_hour}:{diurnal_min}".format(**s.__dict__) for s in schedules ]
-    if not len(tmp) == tmp.count(tmp[0]): # all diurnal times are the same
-        raise ValueError("schedules with different diurnal basetimes are currently not supported") #TODO: use generate_and_count to handle this
-    else:
-        my_schedule=schedules[0]
-        reference =  datetime.datetime(upper.year,upper.month,upper.day,my_schedule.diurnal_hour,my_schedule.diurnal_min)
-
-    
     # all good, start calculations now
     logger.debug("computing nr exp (begin):  lower:{}, upper:{} , schedules: {} ".format(lower,upper,",".join( [ str(s) for s in schedules]  )))
     schedules = pre_process_weird_schedules(schedules) 
     logger.debug("computing nr exp (after weird):  lower:{}, upper:{} , schedules: {} ".format(lower,upper,",".join( [ str(s) for s in schedules]  )))
-    ## FIXME:: need to update reference in case of "weird" schedules.. likely for both parts.. 
-    ## reference would then become the diurnal basetime of the lower day (for both schedules)
-    
+
     periods = []
     for s in schedules:
-        my_reference = reference
-        if s.isweird or s.ispartofweird:
-            my_reference = datetime.datetime(year=lower.year,month=lower.month,day=lower.day,hour=s.diurnal_hour,minute=s.diurnal_min)
+        day = lower if s.isweird or s.ispartofweird else upper
+        my_reference = datetime.datetime(day.year, day.month, day.day, s.diurnal_hour, s.diurnal_min)
             
         if s.isweird: # for the 2nd schedule of a "weird" schedule, we only take into account the part of the period after 00:00 
             mylower = datetime.datetime( upper.year , upper.month, upper.day, 0,0 ) # 0:0h of the day of the upper boundary
             mylower = mylower if mylower >= lower else lower # take the maximum of the original lower boundary and 0:00 on the upper boundary day
-            reference = reference - datetime.timedelta(days=1) # the reference point 
             periods += s.compute_overlap_periods(mylower,upper,my_reference)
             
             # if the schedule is weird and around the 0h synoptic interval we may have to add an additional period to the "left" of the diurnal reference
@@ -207,10 +198,9 @@ def number_expected(schedules,lower,upper):
     overlap = [False] * len(periods)
     for i in range(0,len(periods)):
         for j in range(i+1,len(periods)):
-            if min(periods[i]['to'],periods[j]['to'])  >=  max(periods[j]['from'], periods[i]['from']):
+            if min(periods[i]['to'], periods[j]['to']) > max(periods[j]['from'], periods[i]['from']):
                 overlap[i] = True
                 overlap[j] = True
-                break
                 
     logger.debug("overlap is: {}".format(overlap))        
     # calculate number observations 
@@ -231,7 +221,10 @@ def number_expected(schedules,lower,upper):
     
     if len(overlap_periods) > 0:
         
-        if lower.date() == upper.date() :
+        # A period spanning midnight may coincide with reports on either day.
+        if lower.date() == upper.date() or any(
+            op['from'].date() != op['to'].date() for op in overlap_periods
+        ):
             overlap_periods_wrapper = [ overlap_periods , ]
         else: #can consider periods on one day separately from the ones on the other day
             temp={}

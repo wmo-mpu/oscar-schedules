@@ -29,6 +29,14 @@ class Schedule:
         max_lower = max(cand_lower, lower)
         min_upper = min(cand_upper, upper)
 
+        if self.interval <= 6 * 60 * 60:
+            # Clipping the window must not restart the reporting interval.
+            # A split full-day schedule keeps its original base across midnight.
+            base = cand_lower
+            if self.diurnal_hour or self.diurnal_min:
+                base = base.replace(hour=self.diurnal_hour, minute=self.diurnal_min)
+            max_lower += (base - max_lower) % datetime.timedelta(seconds=self.interval)
+
         if max_lower <= min_upper:  # overlap
             return {"from": max_lower, "to": min_upper, "interval": self.interval}
         else:
